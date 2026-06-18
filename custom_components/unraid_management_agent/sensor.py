@@ -1636,8 +1636,10 @@ class UnraidUptimeSensorEntity(UnraidSensorEntity):
     second or two on every coordinator update, spamming the logbook with a
     "changed" event on each refresh (the daemon pushes updates roughly once a
     second over WebSocket). Hold the last reported boot time and only move it
-    when it drifts beyond a small tolerance, so a genuine reboot still registers
-    while refresh jitter does not.
+    when it drifts beyond a small tolerance, so refresh jitter does not surface.
+    A reboot is detected independently via an uptime decrease, so it always
+    refreshes the cache even when the new boot time lands within the tolerance
+    (e.g. a quick reboot shortly after the host came up).
     """
 
     _BOOT_TIME_TOLERANCE = timedelta(seconds=30)
@@ -1650,16 +1652,21 @@ class UnraidUptimeSensorEntity(UnraidSensorEntity):
         """Initialize the uptime sensor."""
         super().__init__(coordinator, description)
         self._boot_time: datetime | None = None
+        self._last_uptime_seconds: int | None = None
 
     @property
     def native_value(self) -> Any:
         """Return a boot timestamp that is stable across refresh jitter."""
         boot_time = super().native_value
+        current_uptime_seconds = _get_system_uptime_seconds(self.coordinator.data)
+        rebooted = _did_system_reboot(current_uptime_seconds, self._last_uptime_seconds)
+        self._last_uptime_seconds = current_uptime_seconds
         if not isinstance(boot_time, datetime):
             self._boot_time = None
             return boot_time
         if (
-            self._boot_time is None
+            rebooted
+            or self._boot_time is None
             or abs(boot_time - self._boot_time) > self._BOOT_TIME_TOLERANCE
         ):
             self._boot_time = boot_time

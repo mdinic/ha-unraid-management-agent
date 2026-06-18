@@ -535,6 +535,21 @@ def test_uptime_entity_tracks_reboot():
     assert second > first
 
 
+def test_uptime_entity_tracks_quick_reboot():
+    """A reboot is detected via uptime decrease even within the tolerance."""
+    entity = _make_uptime_entity(20)
+    with patch(
+        "custom_components.unraid_management_agent.sensor.dt_util.now"
+    ) as mock_now:
+        mock_now.return_value = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
+        first = entity.native_value
+        entity.coordinator.data.system.uptime_seconds = 5
+        mock_now.return_value = datetime(2026, 1, 1, 12, 0, 12, tzinfo=UTC)
+        second = entity.native_value
+    assert abs(second - first) < UnraidUptimeSensorEntity._BOOT_TIME_TOLERANCE
+    assert second != first
+
+
 def test_uptime_entity_passthrough_none():
     """A missing uptime value passes through and resets the cache."""
     entity = _make_uptime_entity(86400)
